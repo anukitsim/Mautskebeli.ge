@@ -8,7 +8,7 @@
 // (enough for card previews), the rest stays as is, so a list page costs
 // little. Opening one post translates everything.
 
-import { translateContent } from './index';
+import { isMachineTranslationOn, translateContent } from './index';
 
 const GEORGIAN = /[ა-ჿ]/;
 const SKIP_KEY = /(^|_)(url|link|links|video|videos|youtube|image|images|img|photo|pdf|file|slug|id|ids|date|embed|iframe|playlist|thumbnail|thumb|src|email|phone)(_|$)/i;
@@ -65,6 +65,7 @@ function findPosts(data) {
 }
 
 export async function translateWpJson(data, { single, deadlineMs } = {}) {
+  if (!isMachineTranslationOn()) return { data, complete: false };
   const posts = findPosts(data);
   if (!posts.length) return { data, complete: true };
   const full = single ?? posts.length === 1;
