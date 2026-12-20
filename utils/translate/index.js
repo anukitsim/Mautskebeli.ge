@@ -21,7 +21,9 @@ import { MAX_BATCH_CHARS, MAX_BATCH_ITEMS, providerName, translateBatch } from '
 import { getSegments, releaseChars, reserveChars, saveSegments } from './store';
 
 const GEORGIAN = /[ა-ჿᲐ-Ჿ]/;
-const MONTHLY_LIMIT = Number(process.env.MT_MONTHLY_CHAR_LIMIT || 1_900_000);
+// Stay under each service's free monthly allowance (override with MT_MONTHLY_CHAR_LIMIT).
+const FREE_ALLOWANCE = { microsoft: 1_900_000, deepl: 450_000, google: 450_000, mock: 1_900_000 };
+const monthlyLimit = () => Number(process.env.MT_MONTHLY_CHAR_LIMIT || FREE_ALLOWANCE[providerName()] || 450_000);
 const DEFAULT_DEADLINE_MS = Number(process.env.MT_DEADLINE_MS || 7_000);
 const BIG_BLOCK = 8_000; // blocks longer than this are split into their children
 const PARALLEL = 3;
@@ -31,6 +33,8 @@ const BLOCK_TAGS = new Set([
   'figcaption', 'div', 'section', 'article', 'table', 'thead', 'tbody', 'tr', 'td', 'th',
   'pre', 'hr', 'br', 'iframe', 'video', 'audio',
 ]);
+
+export { monthlyLimit };
 
 export function isMachineTranslationOn() {
   return Boolean(providerName());
@@ -126,7 +130,7 @@ async function translateUnits(units, deadline) {
 
   const runBatch = async (batch) => {
     if (Date.now() > deadline) { allDone = false; return; }
-    if (!(await reserveChars(batch.size, MONTHLY_LIMIT))) {
+    if (!(await reserveChars(batch.size, monthlyLimit()))) {
       console.warn(`[translate] monthly limit reached, ${batch.size} characters left in Georgian`);
       allDone = false;
       return;
@@ -190,7 +194,13 @@ export async function translateContent({ text = {}, html = {} } = {}, { deadline
 
   let results = [];
   let complete = true;
-  if (units.length) {
+  // Translation switched off: answer at once with the Georgian. (Checking the
+  // database first would wake a sleeping database for nothing and make every
+  // English page slow.)
+  if (units.length && !isMachineTranslationOn()) {
+    results = new Array(units.length).fill(null);
+    complete = false;
+  } else if (units.length) {
     try {
       ({ results, complete } = await translateUnits(units, deadline));
     } catch (err) {

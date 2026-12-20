@@ -7,7 +7,7 @@
 
 import { NextResponse } from 'next/server';
 import { translateWpJson } from '@/utils/translate/wp';
-import { isMachineTranslationOn } from '@/utils/translate';
+import { isMachineTranslationOn, monthlyLimit } from '@/utils/translate';
 import { usageThisMonth } from '@/utils/translate/store';
 
 export const dynamic = 'force-dynamic';
@@ -62,6 +62,6 @@ export async function GET(request) {
     stoppedEarly,
     seconds: Math.round((Date.now() - started) / 1000),
     charactersUsedThisMonth: used,
-    monthlyLimit: Number(process.env.MT_MONTHLY_CHAR_LIMIT || 1_900_000),
+    monthlyLimit: monthlyLimit(),
   });
 }

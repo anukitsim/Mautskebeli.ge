@@ -8,6 +8,7 @@
 
 import { NextResponse } from 'next/server';
 import { translateWpJson } from '@/utils/translate/wp';
+import { isMachineTranslationOn } from '@/utils/translate';
 
 const WP = (process.env.NEXT_PUBLIC_WORDPRESS_API_URL || 'https://mautskebeli.wpenginepowered.com/wp-json').replace(/\/$/, '');
 const ALLOWED = /^(wp\/v2|custom\/v1)\/[\w\-/%.]+$/;
@@ -33,7 +34,7 @@ export async function GET(request, { params }) {
     return NextResponse.json({ error: 'WordPress unreachable' }, { status: 502 });
   }
 
-  const headers = { 'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=600' };
+  const headers = { 'Cache-Control': 'public, max-age=0, s-maxage=120, stale-while-revalidate=600' };
   for (const h of PASS_HEADERS) {
     const v = res.headers.get(h);
     if (v) headers[h] = v;
@@ -47,6 +48,7 @@ export async function GET(request, { params }) {
   const json = await res.json();
   const { data, complete } = await translateWpJson(json, { deadlineMs: 8000 });
   headers['x-translation-complete'] = String(complete);
-  if (!complete) headers['Cache-Control'] = 'no-store'; // don't keep a half-translated answer
+  // Don't let Vercel keep a half-translated answer (the next visit finishes it).
+  if (!complete && isMachineTranslationOn()) headers['Cache-Control'] = 'no-store';
   return NextResponse.json(data, { status: res.status, headers });
 }

@@ -32,7 +32,11 @@ function installEnglishWordPress(language) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
     const method = (init?.method || (input && typeof input === 'object' && input.method) || 'GET').toUpperCase();
     const match = method === 'GET' && typeof url === 'string' ? url.match(WP_READ) : null;
-    if (match) return original(`/api/en/wp/${match[1]}`, init);
+    if (match) {
+      // Drop cache-busting '_=<time>' so Vercel can answer from its fast copy.
+      const route = match[1].replace(/([?&])_=\d+(&|$)/, (m, a, b) => (b ? a : '')).replace(/\?$/, '');
+      return original(`/api/en/wp/${route}`, init);
+    }
     return original(input, init);
   };
   window.__mauEnglishFetch = true;
