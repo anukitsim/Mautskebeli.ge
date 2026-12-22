@@ -11,8 +11,8 @@ export const SITE_LANGS = ['ka', 'en'];
 // Request header set by middleware.js, read by server components.
 export const LANG_HEADER = 'x-site-lang';
 
-// Cookie that remembers the reader's choice, so a Georgian link opened by
-// someone reading in English takes them to the English page.
+// Short-lived cookie: "this reader just switched to Georgian" (30 s). The
+// site never remembers English between visits; see middleware.js.
 export const LANG_COOKIE = 'site_lang';
 
 export const EN_PREFIX = '/en';
