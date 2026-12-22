@@ -16,7 +16,10 @@ import { translateUi } from '@/utils/i18n/dictionary';
 
 const LanguageContext = createContext(null);
 
-const ONE_YEAR = 60 * 60 * 24 * 365;
+// GEO sets a 30-second "just chose Georgian" note, so the first Georgian
+// page (opened from an English page) is not sent back to English. Nothing
+// is remembered longer: every new visit starts in Georgian (middleware.js).
+const JUST_CHOSE_GEORGIAN_SECONDS = 30;
 
 // On English pages, browser components that read WordPress get the English
 // version instead: their GET requests to the public WordPress API go to
@@ -50,8 +53,12 @@ export function LanguageProvider({ children, initialLanguage = 'ka' }) {
 
   const changeLanguage = useCallback((lang) => {
     if (typeof window === 'undefined' || (lang !== 'ka' && lang !== 'en')) return;
-    // Remember the choice, then open the same page in that language.
-    document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=${ONE_YEAR}; SameSite=Lax`;
+    if (lang === 'ka') {
+      document.cookie = `${LANG_COOKIE}=ka; path=/; max-age=${JUST_CHOSE_GEORGIAN_SECONDS}; SameSite=Lax`;
+    } else {
+      // English is never remembered between visits; drop any old choice.
+      document.cookie = `${LANG_COOKIE}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+    }
     // The old Google Translate widget's cookie is no longer used.
     document.cookie = 'googtrans=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     const { pathname, search, hash } = window.location;

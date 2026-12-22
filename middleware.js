@@ -1,10 +1,21 @@
 // middleware.js — English version of the site.
 //
-//   /en/news/x  → serves the normal /news/x page, with the request header
-//                 x-site-lang: en, so pages render in English.
-//   /news/x     → Georgian, unless this reader chose English (cookie): then
-//                 they are sent to /en/news/x. Links inside the site can stay
-//                 plain Georgian addresses and English readers stay in English.
+// Mautskebeli is a Georgian site: Georgian is ALWAYS the default.
+//
+//   /en/news/x  → serves the normal /news/x page with the request header
+//                 x-site-lang: en, so it renders in English.
+//   /news/x     → Georgian. Only exception: the reader clicked a link while
+//                 reading an English page (the request comes FROM an /en
+//                 page of this site); then they get /en/news/x, so English
+//                 readers stay in English while they click around.
+//
+// Nothing is remembered between visits: opening mautskebeli.ge, a Georgian
+// link or a Google result always gives Georgian. (An earlier version kept a
+// one-year "English" cookie; it is deleted here when a browser still has it.)
+//
+// The GEO button / "Read the original" / ?lang=ka set a short "just chose
+// Georgian" cookie, so the first Georgian page after leaving English isn't
+// sent back to English because it was opened from an English page.
 //
 // The x-site-lang header is always set here (never trusted from the browser).
 
@@ -12,26 +23,49 @@ import { NextResponse } from 'next/server';
 import { LANG_COOKIE, LANG_HEADER } from './utils/i18n/config';
 import { hasEnPrefix, localizePath, stripLangPrefix } from './utils/i18n/paths';
 
+const JUST_CHOSE_GEORGIAN_SECONDS = 30;
+
 function withLang(request, lang) {
   const headers = new Headers(request.headers);
   headers.set(LANG_HEADER, lang);
   return headers;
 }
 
+// Was this request made from an English page of this site?
+function comesFromEnglishPage(request) {
+  const referer = request.headers.get('referer');
+  if (!referer) return false;
+  try {
+    const from = new URL(referer);
+    return from.host === request.nextUrl.host && hasEnPrefix(from.pathname);
+  } catch {
+    return false;
+  }
+}
+
+// Remove the old one-year "English" cookie if this browser still has it.
+function forgetOldEnglishChoice(request, response) {
+  if (request.cookies.get(LANG_COOKIE)?.value === 'en') {
+    response.cookies.delete(LANG_COOKIE);
+  }
+  return response;
+}
+
 export function middleware(request) {
   const { pathname } = request.nextUrl;
-  const chosen = request.cookies.get(LANG_COOKIE)?.value;
 
-  // ?lang=ka / ?lang=en on any link: switch language, then show the clean
-  // address. Lets server-made links (e.g. "ქართული" on an English page)
-  // reach the other language even though the reader's choice redirects.
+  // ?lang=ka / ?lang=en on a link: open that language at the clean address.
   const forced = request.nextUrl.searchParams.get('lang');
   if (forced === 'ka' || forced === 'en') {
     const url = request.nextUrl.clone();
     url.searchParams.delete('lang');
     url.pathname = localizePath(pathname, forced);
     const response = NextResponse.redirect(url, 307);
-    response.cookies.set(LANG_COOKIE, forced, { path: '/', sameSite: 'lax', maxAge: 60 * 60 * 24 * 365 });
+    if (forced === 'ka') {
+      response.cookies.set(LANG_COOKIE, 'ka', { path: '/', sameSite: 'lax', maxAge: JUST_CHOSE_GEORGIAN_SECONDS });
+    } else {
+      response.cookies.delete(LANG_COOKIE);
+    }
     return response;
   }
 
@@ -41,22 +75,18 @@ export function middleware(request) {
     const response = NextResponse.rewrite(url, {
       request: { headers: withLang(request, 'en') },
     });
-    // Someone arriving on an English page keeps reading in English while
-    // they click around (session cookie). The ENG/GEO buttons set a
-    // longer-lived choice themselves.
-    if (!chosen) {
-      response.cookies.set(LANG_COOKIE, 'en', { path: '/', sameSite: 'lax' });
-    }
-    return response;
+    return forgetOldEnglishChoice(request, response);
   }
 
-  if (chosen === 'en') {
+  const justChoseGeorgian = request.cookies.get(LANG_COOKIE)?.value === 'ka';
+  if (!justChoseGeorgian && comesFromEnglishPage(request)) {
     const url = request.nextUrl.clone();
     url.pathname = localizePath(pathname, 'en');
-    return NextResponse.redirect(url, 307);
+    return forgetOldEnglishChoice(request, NextResponse.redirect(url, 307));
   }
 
-  return NextResponse.next({ request: { headers: withLang(request, 'ka') } });
+  const response = NextResponse.next({ request: { headers: withLang(request, 'ka') } });
+  return forgetOldEnglishChoice(request, response);
 }
 
 export const config = {
