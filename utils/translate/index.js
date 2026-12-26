@@ -19,11 +19,36 @@ import crypto from 'node:crypto';
 import { load } from 'cheerio';
 import { MAX_BATCH_CHARS, MAX_BATCH_ITEMS, providerName, translateBatch } from './provider';
 import { getSegments, releaseChars, reserveChars, saveSegments } from './store';
+import { isBotRequest } from './bots';
 
 const GEORGIAN = /[ა-ჿᲐ-Ჿ]/;
 // Stay under each service's free monthly allowance (override with MT_MONTHLY_CHAR_LIMIT).
+// Site's own monthly cap per service (override with MT_MONTHLY_CHAR_LIMIT).
+// A DeepL *Free* key (ends in ":fx") gets no site cap: DeepL itself stops at
+// its real free limit and can't charge, and the site's counter includes the
+// HTML around the text, so it would stop too early. Services that bill
+// beyond their free amount (Google, DeepL Pro) keep a cap below it.
 const FREE_ALLOWANCE = { microsoft: 1_900_000, deepl: 450_000, google: 450_000, mock: 1_900_000 };
-const monthlyLimit = () => Number(process.env.MT_MONTHLY_CHAR_LIMIT || FREE_ALLOWANCE[providerName()] || 450_000);
+const monthlyLimit = () => {
+  if (process.env.MT_MONTHLY_CHAR_LIMIT) return Number(process.env.MT_MONTHLY_CHAR_LIMIT);
+  if (providerName() === 'deepl' && String(process.env.MT_DEEPL_KEY || '').endsWith(':fx')) return 1e12;
+  return FREE_ALLOWANCE[providerName()] || 450_000;
+};
+
+// When the service says this month's free amount is used up (DeepL: 456,
+// Microsoft: 403 quota, Google: 403 limit), stop asking for an hour instead
+// of failing on every page.
+const PAUSE_MS = 60 * 60 * 1000;
+function quotaPaused() {
+  return (globalThis.__mauMtPausedUntil || 0) > Date.now();
+}
+function noteQuotaError(message) {
+  // Not 429 "too many requests": that one is temporary.
+  if (/\b456\b|quota exceeded|out of call volume quota|dailyLimitExceeded|exceeded your quota/i.test(message)) {
+    globalThis.__mauMtPausedUntil = Date.now() + PAUSE_MS;
+    console.warn('[translate] service says the monthly free amount is used up; pausing new translations for 1 hour');
+  }
+}
 const DEFAULT_DEADLINE_MS = Number(process.env.MT_DEADLINE_MS || 7_000);
 const BIG_BLOCK = 8_000; // blocks longer than this are split into their children
 const PARALLEL = 3;
@@ -89,7 +114,7 @@ export function splitHtml(html) {
 }
 
 // units: [{ kind: 'text' | 'html', source }] → translated strings (or null)
-async function translateUnits(units, deadline) {
+async function translateUnits(units, deadline, { allowNew = true } = {}) {
   const results = new Array(units.length).fill(null);
   const keys = units.map((u) => fingerprint(u.kind, u.source));
 
@@ -106,7 +131,7 @@ async function translateUnits(units, deadline) {
   const missing = new Map();
   keys.forEach((k, i) => { if (results[i] === null && !missing.has(k)) missing.set(k, units[i]); });
   if (!missing.size) return { results, complete: true };
-  if (!isMachineTranslationOn()) return { results, complete: false };
+  if (!isMachineTranslationOn() || !allowNew || quotaPaused()) return { results, complete: false };
 
   const batches = [];
   for (const kind of ['text', 'html']) {
@@ -129,7 +154,7 @@ async function translateUnits(units, deadline) {
   let allDone = true;
 
   const runBatch = async (batch) => {
-    if (Date.now() > deadline) { allDone = false; return; }
+    if (Date.now() > deadline || quotaPaused()) { allDone = false; return; }
     if (!(await reserveChars(batch.size, monthlyLimit()))) {
       console.warn(`[translate] monthly limit reached, ${batch.size} characters left in Georgian`);
       allDone = false;
@@ -150,6 +175,7 @@ async function translateUnits(units, deadline) {
     } catch (err) {
       await releaseChars(batch.size).catch(() => {});
       console.error('[translate] batch failed:', err.message);
+      noteQuotaError(err.message);
       allDone = false;
     }
   };
@@ -171,7 +197,8 @@ async function translateUnits(units, deadline) {
  *   });
  * Missing translations come back as the Georgian original.
  */
-export async function translateContent({ text = {}, html = {} } = {}, { deadlineMs = DEFAULT_DEADLINE_MS } = {}) {
+// allowNew: false = only use stored translations (default for bots).
+export async function translateContent({ text = {}, html = {} } = {}, { deadlineMs = DEFAULT_DEADLINE_MS, allowNew } = {}) {
   const deadline = Date.now() + deadlineMs;
   const units = [];
   const plan = { text: {}, html: {} };
@@ -202,7 +229,7 @@ export async function translateContent({ text = {}, html = {} } = {}, { deadline
     complete = false;
   } else if (units.length) {
     try {
-      ({ results, complete } = await translateUnits(units, deadline));
+      ({ results, complete } = await translateUnits(units, deadline, { allowNew: allowNew ?? !isBotRequest() }));
     } catch (err) {
       console.error('[translate] failed:', err.message);
       results = new Array(units.length).fill(null);

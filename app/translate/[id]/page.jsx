@@ -1,5 +1,5 @@
 import { getLang } from "@/utils/i18n/server";
-import { englishIfNeeded } from '@/utils/translate/server';
+import { englishIfNeeded, isTranslationIncomplete } from '@/utils/translate/server';
 import MachineTranslationNote from '@/app/components/MachineTranslationNote';
 import { translateUi } from "@/utils/i18n/dictionary";
 import { localizePath } from "@/utils/i18n/paths";
@@ -309,7 +309,7 @@ export default async function TranslationPage({ params }) {
         )}
 
         {/* Main Text Content */}
-        <MachineTranslationNote />
+        <MachineTranslationNote complete={!isTranslationIncomplete(translation)} />
         <div
           className="article-content text-[#474F7A] font-noto-sans-georgian text-[14px] sm:text-[16px] font-normal lg:text-justify leading-[30px] sm:leading-[35px] tracking-[0.32px] mt-5"
           dangerouslySetInnerHTML={{ __html: sanitizedContent }}

@@ -12,7 +12,7 @@ import { isMachineTranslationOn, translateContent } from './index';
 
 const GEORGIAN = /[ა-ჿ]/;
 const SKIP_KEY = /(^|_)(url|link|links|video|videos|youtube|image|images|img|photo|pdf|file|slug|id|ids|date|embed|iframe|playlist|thumbnail|thumb|src|email|phone)(_|$)/i;
-const LIST_PREVIEW_CHARS = 800;
+const LIST_PREVIEW_CHARS = 300; // enough for a 2–3 line card preview
 const SHORT = 1000;
 
 // The first blocks of an HTML text, about `limit` characters, cut between
@@ -64,7 +64,7 @@ function findPosts(data) {
   return [];
 }
 
-export async function translateWpJson(data, { single, deadlineMs } = {}) {
+export async function translateWpJson(data, { single, deadlineMs, allowNew } = {}) {
   if (!isMachineTranslationOn()) return { data, complete: false };
   const posts = findPosts(data);
   if (!posts.length) return { data, complete: true };
@@ -111,7 +111,7 @@ export async function translateWpJson(data, { single, deadlineMs } = {}) {
   });
 
   if (!apply.length) return { data, complete: true };
-  const result = await translateContent({ text, html }, deadlineMs ? { deadlineMs } : undefined);
+  const result = await translateContent({ text, html }, { ...(deadlineMs && { deadlineMs }), ...(allowNew !== undefined && { allowNew }) });
   for (const a of apply) {
     const value = a.kind === 'html' ? result.html[a.key] : result.text[a.key];
     if (typeof value === 'string') a.set(value);

@@ -319,7 +319,7 @@ const VideoCard = ({ videoId, caption, onSelect, channelId, index }) => {
 };
 
 const Podcast = () => {
-  const { t, localize } = useLanguage();
+  const { t, localize, language } = useLanguage();
   const searchParams = useSearchParams();
   const idInQueryParams = searchParams.get("chId");
   const [videos, setVideos] = useState([]);
@@ -333,6 +333,28 @@ const Podcast = () => {
   const playlistId = "PL8wF1aEA4P8NJZUazilLH7ES-T-RQd3Cy";
   const [liveStream, setLiveStream] = useState({});
   const [lastSelectedVideoId, setLastSelectedVideoId] = useState("");
+
+  // English pages: the episode list only has translated titles (cheap). When
+  // an episode is opened, load that one video again; on English pages the
+  // request is translated on the server (title + description), then swap it in.
+  const [englishDone, setEnglishDone] = useState({});
+  useEffect(() => {
+    if (language !== "en" || !selectedVideoId || englishDone[selectedVideoId]) return;
+    if (!videos.some((v) => v.id === selectedVideoId)) return; // list not loaded yet
+    let cancelled = false;
+    fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${selectedVideoId}&key=${apiKey}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const snippet = data?.items?.[0]?.snippet;
+        if (cancelled || !snippet) return;
+        setEnglishDone((d) => ({ ...d, [selectedVideoId]: true }));
+        setVideos((list) => list.map((v) => (v.id === selectedVideoId
+          ? { ...v, snippet: { ...v.snippet, title: snippet.title, description: snippet.description } }
+          : v)));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [language, selectedVideoId, englishDone, videos]);
   const [customPlayerKey, setCustomPlayerKey] = useState(0);
 
   const mainVideoRef = useRef(null);

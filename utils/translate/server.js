@@ -6,7 +6,17 @@
 import { getLang } from '../i18n/server';
 import { translateWpJson } from './wp';
 
+// The result carries a hidden flag: isTranslationIncomplete(post) tells the
+// page to show "being prepared" and finish on reload.
 export async function englishIfNeeded(data, options) {
   if (getLang() !== 'en') return data;
-  return (await translateWpJson(data, options)).data;
+  const { data: out, complete } = await translateWpJson(data, options);
+  if (out && typeof out === 'object' && !complete) {
+    Object.defineProperty(out, '__mtIncomplete', { value: true, enumerable: false });
+  }
+  return out;
+}
+
+export function isTranslationIncomplete(data) {
+  return Boolean(data && data.__mtIncomplete);
 }
