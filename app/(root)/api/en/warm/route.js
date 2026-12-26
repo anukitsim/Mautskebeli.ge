@@ -1,6 +1,8 @@
-// /api/en/warm — translate the newest posts ahead of time, so English
-// readers never wait. Run daily by Vercel Cron (vercel.json); can also be
-// called by hand with ?type=article&page=3 to work through the archive.
+// /api/en/warm — translate NEW posts (published in the last 3 days) ahead
+// of time, so English readers never wait. Run daily by Vercel Cron
+// (vercel.json). Older posts are translated the first time a reader opens
+// them in English. (An earlier version translated the 5 newest posts of
+// every section in full each day and used up the free allowance.)
 //
 // Safe to run often: paragraphs translated before cost nothing, and the
 // monthly character limit in utils/translate still applies.
@@ -31,7 +33,9 @@ export async function GET(request) {
 
   const params = request.nextUrl.searchParams;
   const types = params.get('type') ? [params.get('type')].filter((t) => TYPES.includes(t)) : TYPES;
-  const count = Math.min(Number(params.get('count') || 5), 20);
+  const count = Math.min(Number(params.get('count') || 20), 20);
+  const days = Math.min(Number(params.get('days') || 3), 30);
+  const after = new Date(Date.now() - days * 864e5).toISOString().slice(0, 19);
   const page = Math.max(Number(params.get('page') || 1), 1);
   const started = Date.now();
   const done = [];
@@ -39,7 +43,7 @@ export async function GET(request) {
   let stoppedEarly = false;
 
   outer: for (const type of types) {
-    const list = await fetch(`${WP}/wp/v2/${type}?per_page=${count}&page=${page}&_fields=id`, { cache: 'no-store' })
+    const list = await fetch(`${WP}/wp/v2/${type}?per_page=${count}&page=${page}&after=${after}&_fields=id`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : []))
       .catch(() => []);
     for (const { id } of Array.isArray(list) ? list : []) {
@@ -49,7 +53,7 @@ export async function GET(request) {
         .catch(() => null);
       if (!post) continue;
       const left = TIME_LIMIT_MS - (Date.now() - started);
-      const { complete } = await translateWpJson(post, { single: true, deadlineMs: Math.max(1_000, left) });
+      const { complete } = await translateWpJson(post, { single: true, deadlineMs: Math.max(1_000, left), allowNew: true });
       if (!complete) incomplete++;
       done.push(`${type}/${id}`);
     }

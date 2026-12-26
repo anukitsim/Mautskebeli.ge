@@ -27,6 +27,8 @@ const JUST_CHOSE_GEORGIAN_SECONDS = 30;
 // while rendering, so it is in place before any component starts loading.
 // Only GET reads of wp/v2 and custom/v1 are changed; everything else
 // (donations, subscriptions, other sites) goes out untouched.
+// YouTube Data API reads (podcast episodes, video titles) go to /api/en/youtube/...
+const YOUTUBE_READ = /^https:\/\/www\.googleapis\.com\/youtube\/v3\/((?:playlistItems|videos|playlists|search|channels)(?:\?[^#]*)?)$/;
 const WP_READ = /^https:\/\/mautskebeli\.wpenginepowered\.com\/wp-json\/((?:wp\/v2|custom\/v1)\/[^#]*)$/;
 function installEnglishWordPress(language) {
   if (typeof window === 'undefined' || language !== 'en' || window.__mauEnglishFetch) return;
@@ -35,6 +37,8 @@ function installEnglishWordPress(language) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
     const method = (init?.method || (input && typeof input === 'object' && input.method) || 'GET').toUpperCase();
     const match = method === 'GET' && typeof url === 'string' ? url.match(WP_READ) : null;
+    const yt = method === 'GET' && typeof url === 'string' ? url.match(YOUTUBE_READ) : null;
+    if (yt) return original(`/api/en/youtube/${yt[1]}`, init);
     if (match) {
       // Drop cache-busting '_=<time>' so Vercel can answer from its fast copy.
       const route = match[1].replace(/([?&])_=\d+(&|$)/, (m, a, b) => (b ? a : '')).replace(/\?$/, '');

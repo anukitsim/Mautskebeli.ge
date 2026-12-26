@@ -90,6 +90,9 @@ const LATIN = {
   'ჯ': 'j', 'ჰ': 'h',
 };
 async function mock(texts) {
+  // MT_MOCK_DELAY_MS: pretend to be slow (tests of unfinished translations).
+  const delay = Number(process.env.MT_MOCK_DELAY_MS || 0);
+  if (delay) await new Promise((r) => setTimeout(r, delay));
   return texts.map((t) => t.replace(/[ა-ჿ]/g, (c) => LATIN[c] || c));
 }
 

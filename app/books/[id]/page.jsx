@@ -1,5 +1,5 @@
 import { getLang } from "@/utils/i18n/server";
-import { englishIfNeeded } from '@/utils/translate/server';
+import { englishIfNeeded, isTranslationIncomplete } from '@/utils/translate/server';
 import MachineTranslationNote from '@/app/components/MachineTranslationNote';
 import { translateUi } from "@/utils/i18n/dictionary";
 import { localizePath } from "@/utils/i18n/paths";
@@ -217,7 +217,7 @@ const BookPage = async ({ params }) => {
           {book.formattedDate}
         </p>
 
-        <MachineTranslationNote />
+        <MachineTranslationNote complete={!isTranslationIncomplete(book)} />
         <div
           data-reading-body
           className="text-[#474F7A] text-[14px] sm:text-[16px] font-normal lg:text-justify leading-[30px] sm:leading-[35px] mt-5"
